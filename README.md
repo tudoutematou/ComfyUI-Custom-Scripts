@@ -29,6 +29,10 @@ Define your list of custom words via the settings.
 You can quickly default to danbooru tags using the Load button, or load/manage other custom word lists.  
 ![image](https://github.com/pythongosssss/ComfyUI-Custom-Scripts/assets/125205205/cc180b35-5f45-442f-9285-3ddf3fa320d0)
 
+### Fork compatibility changes
+
+This fork keeps the existing legacy-node autocomplete behavior and adds a reusable suggestion-provider API for newer frontends. Nodes 2.0 text widgets and compatible mobile frontends can request the same filtered suggestions without depending on the legacy LiteGraph textarea DOM. The compatibility layer also avoids duplicate event binding, respects IME composition, dispatches normal `input`/`change` events after a selection, and keeps the original desktop keyboard interaction unchanged.
+
 ## Auto Arrange Graph
 ![image](https://github.com/pythongosssss/ComfyUI-Custom-Scripts/assets/125205205/04b06081-ca6f-4c0f-8584-d0a157c36747)  
 Adds a menu option to auto arrange the graph in order of execution, this makes very wide graphs!

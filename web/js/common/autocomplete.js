@@ -288,9 +288,12 @@ class TextAreaCaretHelper {
 	}
 
 	insertAtCursor(value, offset, finalOffset) {
+		let inputEventFired = false;
+		const markInput = () => inputEventFired = true;
+		this.el.addEventListener("input", markInput, { once: true });
+
 		if (this.el.selectionStart != null) {
 			const startPos = this.el.selectionStart;
-			const endPos = this.el.selectionEnd;
 
 			// Move selection to beginning of offset
 			this.el.selectionStart = this.el.selectionStart + offset;
@@ -310,7 +313,7 @@ class TextAreaCaretHelper {
 			if (!pasted) {
 				console.error(
 					"execCommand unsuccessful; not supported. Adding text manually, no undo support.");
-				textarea.setRangeText(modifiedText, this.el.selectionStart, this.el.selectionEnd, 'end');
+				this.el.setRangeText(value, this.el.selectionStart, this.el.selectionEnd, "end");
 			}
 
 			this.el.selectionEnd = this.el.selectionStart = startPos + value.length + offset + (finalOffset ?? 0);
@@ -333,10 +336,32 @@ class TextAreaCaretHelper {
 				this.el.value += value;
 			}
 		}
+
+		if (!inputEventFired) {
+			let event;
+			try {
+				event = new InputEvent("input", {
+					bubbles: true,
+					inputType: "insertText",
+					data: value,
+				});
+			} catch {
+				event = new Event("input", { bubbles: true });
+			}
+			this.el.dispatchEvent(event);
+		}
+		this.el.removeEventListener("input", markInput);
+		this.el.dispatchEvent(new Event("change", { bubbles: true }));
 	}
 }
 
 /*********************/
+
+function debugAutocomplete(...args) {
+	if (localStorage.getItem("pysssss.AutoCompleter.Debug") === "true") {
+		console.debug("[pysssss.AutoCompleter]", ...args);
+	}
+}
 
 /**
  * @typedef {{
@@ -372,6 +397,7 @@ export class TextAreaAutoComplete {
 	/** @type {Record<string, AutoCompleteEntry>} */
 	overrideWords;
 	overrideSeparator = "";
+	isComposing = false;
 
 	get words() {
 		return this.overrideWords ?? TextAreaAutoComplete.globalWords;
@@ -396,17 +422,35 @@ export class TextAreaAutoComplete {
 
 	#setup() {
 		this.el.addEventListener("keydown", this.#keyDown.bind(this));
-		this.el.addEventListener("keypress", this.#keyPress.bind(this));
 		this.el.addEventListener("keyup", this.#keyUp.bind(this));
+		this.el.addEventListener("input", this.#input.bind(this));
+		this.el.addEventListener("compositionstart", this.#compositionStart.bind(this));
+		this.el.addEventListener("compositionend", this.#compositionEnd.bind(this));
 		this.el.addEventListener("click", this.#hide.bind(this));
 		this.el.addEventListener("blur", () => setTimeout(() => this.#hide(), 150));
+		debugAutocomplete("listeners attached", this.el);
+	}
+
+	#input(e) {
+		if (!TextAreaAutoComplete.enabled || this.isComposing || e.isComposing) return;
+		this.#update();
+	}
+
+	#compositionStart() {
+		this.isComposing = true;
+		this.#hide();
+	}
+
+	#compositionEnd() {
+		this.isComposing = false;
+		if (TextAreaAutoComplete.enabled) this.#update();
 	}
 
 	/**
 	 * @param {KeyboardEvent} e
 	 */
 	#keyDown(e) {
-		if (!TextAreaAutoComplete.enabled) return;
+		if (!TextAreaAutoComplete.enabled || this.isComposing || e.isComposing) return;
 
 		if (this.dropdown.parentElement) {
 			// We are visible
@@ -433,36 +477,18 @@ export class TextAreaAutoComplete {
 						e.preventDefault();
 					}
 					break;
-			}
-		}
-	}
-
-	/**
-	 * @param {KeyboardEvent} e
-	 */
-	#keyPress(e) {
-		if (!TextAreaAutoComplete.enabled) return;
-		if (this.dropdown.parentElement) {
-			// We are visible
-			switch (e.key) {
 				case "Enter":
-					if (!e.ctrlKey) {
-						if (TextAreaAutoComplete.insertOnEnter) {
-							this.#insertItem();
-							e.preventDefault();
-						}
+					if (!e.ctrlKey && TextAreaAutoComplete.insertOnEnter) {
+						this.#insertItem();
+						e.preventDefault();
 					}
 					break;
 			}
 		}
-
-		if (!e.defaultPrevented) {
-			this.#update();
-		}
 	}
 
 	#keyUp(e) {
-		if (!TextAreaAutoComplete.enabled) return;
+		if (!TextAreaAutoComplete.enabled || this.isComposing || e.isComposing) return;
 		if (this.dropdown.parentElement) {
 			// We are visible
 			switch (e.key) {
@@ -471,11 +497,6 @@ export class TextAreaAutoComplete {
 					this.#hide();
 					break;
 			}
-		} else if (e.key.length > 1 && e.key != "Delete" && e.key != "Backspace") {
-			return;
-		}
-		if (!e.defaultPrevented) {
-			this.#update();
 		}
 	}
 
@@ -552,6 +573,7 @@ export class TextAreaAutoComplete {
 		}
 
 		this.currentWords = this.#getFilteredWords(before);
+		debugAutocomplete("suggestions", { term: before, count: this.currentWords.length });
 		if (!this.currentWords.length) {
 			this.#hide();
 			return;
@@ -658,6 +680,17 @@ export class TextAreaAutoComplete {
 		this.dropdown.style.left = (position.left ?? 0) + "px";
 		this.dropdown.style.top = (position.top ?? 0) + "px";
 		this.dropdown.style.maxHeight = (window.innerHeight - position.top) + "px";
+		const rect = this.dropdown.getBoundingClientRect();
+		const style = getComputedStyle(this.dropdown);
+		debugAutocomplete("dropdown", {
+			left: rect.left,
+			top: rect.top,
+			width: rect.width,
+			height: rect.height,
+			display: style.display,
+			visibility: style.visibility,
+			zIndex: style.zIndex,
+		});
 	}
 
 	#escapeParentheses(text) {

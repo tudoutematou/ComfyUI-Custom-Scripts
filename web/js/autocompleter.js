@@ -271,6 +271,56 @@ class CustomWordsDialog extends ComfyDialog {
 }
 
 const id = "pysssss.AutoCompleter";
+const autocompleteConfig = Symbol("pysssss.autocomplete.config");
+const autocompleteInstances = new WeakMap();
+
+function debugAutocomplete(...args) {
+	if (localStorage.getItem(id + ".Debug") === "true") {
+		console.debug("[pysssss.AutoCompleter]", ...args);
+	}
+}
+
+function attachAutocomplete(el, words, separator) {
+	if (!(el instanceof HTMLTextAreaElement) || autocompleteInstances.has(el)) return;
+
+	const instance = new TextAreaAutoComplete(el, words, separator);
+	autocompleteInstances.set(el, instance);
+	debugAutocomplete("attached", {
+		id: el.id,
+		nodeId: el.closest("[node-id]")?.getAttribute("node-id"),
+	});
+}
+
+function getNodeById(nodeId) {
+	if (!nodeId) return;
+	return app.graph?.getNodeById(nodeId)
+		?? app.graph?.getNodeById(+nodeId)
+		?? app.rootGraph?.getNodeById(nodeId)
+		?? app.rootGraph?.getNodeById(+nodeId);
+}
+
+function attachVueAutocomplete(event) {
+	const el = event.target;
+	if (!(el instanceof HTMLTextAreaElement) || autocompleteInstances.has(el)) return;
+
+	const component = el.closest("[node-id][node-type]");
+	if (!component) return;
+
+	const label = component.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+	const widgetName = label?.textContent?.trim();
+	const node = getNodeById(component.getAttribute("node-id"));
+	const widget = node?.widgets?.find((widget) =>
+		widget.name === widgetName || widget.label === widgetName
+	);
+	const config = widget?.[autocompleteConfig];
+	debugAutocomplete("vue textarea focused", {
+		nodeId: component.getAttribute("node-id"),
+		nodeType: component.getAttribute("node-type"),
+		widgetName,
+		matched: !!config,
+	});
+	if (config) attachAutocomplete(el, config.words, config.separator);
+}
 
 app.registerExtension({
 	name: id,
@@ -310,7 +360,8 @@ app.registerExtension({
 					}
 				}
 
-				new TextAreaAutoComplete(r.widget.inputEl ?? r.widget.element, words, separator);
+				r.widget[autocompleteConfig] = { words, separator };
+				attachAutocomplete(r.widget.element ?? r.widget.inputEl, words, separator);
 			}
 
 			return r;
@@ -526,6 +577,8 @@ app.registerExtension({
 		TextAreaAutoComplete.insertOnEnter = localStorage.getItem(id + ".InsertOnEnter") !== "false";
 		TextAreaAutoComplete.lorasEnabled = localStorage.getItem(id + ".ShowLoras") === "true";
 		TextAreaAutoComplete.suggestionCount = +localStorage.getItem(id + ".SuggestionCount") || 20;
+		document.addEventListener("focusin", attachVueAutocomplete, true);
+		debugAutocomplete("extension initialized");
 	},
 	setup() {
 		async function addEmbeddings() {
